@@ -1,0 +1,695 @@
+import React, { useState, useEffect } from 'react';
+import { Upload, FileText, Link as LinkIcon, Image as ImageIcon, CheckCircle, Send, Settings, ExternalLink, X, Loader2, AlertTriangle, RefreshCw, Lock, ShieldCheck, File, Plus, Trash2, Wifi, HelpCircle } from 'lucide-react';
+
+// 主應用程式元件
+export default function App() {
+  const [activeTab, setActiveTab] = useState('upload'); // 'upload' or 'view'
+  const [submissions, setSubmissions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [detailedError, setDetailedError] = useState('');
+  
+  // --- 權限管理 ---
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const ADMIN_PASSWORD = 'admin'; 
+
+  // 設定相關狀態
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwW7bcl628t2DOZvzB7JPArCNqepMnge0llxY_Lp-d8KltToLibmKHoTs_SCPTpacfkGA/exec';
+  const [scriptUrl, setScriptUrl] = useState(DEFAULT_SCRIPT_URL);
+  const [showSettings, setShowSettings] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [testStatus, setTestStatus] = useState(null); // 'testing', 'success', 'fail'
+
+  // 表單狀態
+  const [studentName, setStudentName] = useState('');
+  const [selectedTypes, setSelectedTypes] = useState(['text', 'link', 'image', 'file']); 
+  const [textContent, setTextContent] = useState('');
+  const [linkContent, setLinkContent] = useState('');
+  const [imageFile, setImageFile] = useState(null); 
+  const [docFile, setDocFile] = useState(null);
+
+  // 選項定義
+  const uploadTypes = [
+    { id: 'text', label: '文字心得', icon: FileText, color: 'blue' },
+    { id: 'link', label: '網頁連結', icon: LinkIcon, color: 'green' },
+    { id: 'image', label: '圖片上傳', icon: ImageIcon, color: 'purple' },
+    { id: 'file', label: '檔案繳交', icon: File, color: 'orange' },
+  ];
+
+  // 初始化載入
+  useEffect(() => {
+    const savedUrl = localStorage.getItem('googleScriptUrl');
+    const targetUrl = savedUrl || DEFAULT_SCRIPT_URL;
+    
+    if (targetUrl) {
+      setScriptUrl(targetUrl);
+      setIsDemoMode(false);
+    } else {
+      setIsDemoMode(true);
+    }
+  }, []);
+
+  // 處理類型切換
+  const toggleType = (typeId) => {
+    if (selectedTypes.includes(typeId)) {
+      setSelectedTypes(selectedTypes.filter(id => id !== typeId));
+      if (typeId === 'text') setTextContent('');
+      if (typeId === 'link') setLinkContent('');
+      if (typeId === 'image') setImageFile(null);
+      if (typeId === 'file') setDocFile(null);
+    } else {
+      setSelectedTypes([...selectedTypes, typeId]);
+    }
+  };
+
+  // 通用檔案處理
+  const handleFileProcess = (e, type) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (file.size > 4 * 1024 * 1024) {
+      alert(`檔案過大！${file.name} 超過 4MB 限制。`);
+      e.target.value = ''; 
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const fileObj = {
+        name: file.name,
+        data: reader.result,
+        size: file.size
+      };
+      if (type === 'image') setImageFile(fileObj);
+      if (type === 'file') setDocFile(fileObj);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // 提交表單
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (selectedTypes.length === 0) {
+      alert("請至少選擇一種上傳類型！");
+      return;
+    }
+
+    if (selectedTypes.includes('image') && !imageFile) {
+        alert("您勾選了「圖片上傳」，但尚未選擇圖片！");
+        return;
+    }
+    if (selectedTypes.includes('file') && !docFile) {
+        alert("您勾選了「檔案繳交」，但尚未選擇檔案！");
+        return;
+    }
+    
+    let totalSize = (imageFile?.size || 0) + (docFile?.size || 0);
+    if (totalSize > 8 * 1024 * 1024) { 
+      alert("上傳總檔案大小過大，請分批上傳或壓縮檔案。");
+      return;
+    }
+
+    setLoading(true);
+    setErrorMsg('');
+
+    const payload = {
+      timestamp: new Date().toLocaleString(),
+      name: studentName,
+      types: selectedTypes,
+      text: selectedTypes.includes('text') ? textContent : '',
+      link: selectedTypes.includes('link') ? linkContent : '',
+      image: selectedTypes.includes('image') ? imageFile : null,
+      file: selectedTypes.includes('file') ? docFile : null,
+    };
+
+    if (isDemoMode) {
+      setTimeout(() => {
+        alert('上傳成功 (演示模式)');
+        resetForm();
+        setLoading(false);
+      }, 1000);
+    } else {
+      try {
+        const cleanUrl = scriptUrl.trim();
+        // 上傳使用 POST + no-cors，這是最穩定的方式
+        await fetch(cleanUrl, {
+          method: 'POST',
+          mode: 'no-cors', 
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        
+        setLoading(false);
+        alert('作業已成功繳交！');
+        resetForm();
+        
+        if (isAdmin) {
+            // 延遲久一點再讀取，確保後端處理完畢
+            setTimeout(() => fetchSubmissions(cleanUrl), 2500);
+        }
+
+      } catch (error) {
+        console.error("Upload Error:", error);
+        alert('上傳發生錯誤，請檢查網路連線。');
+        setLoading(false);
+      }
+    }
+  };
+
+  const resetForm = () => {
+    setStudentName('');
+    setSelectedTypes(['text', 'link', 'image', 'file']);
+    setTextContent('');
+    setLinkContent('');
+    setImageFile(null);
+    setDocFile(null);
+  };
+
+  // 讀取資料 (GET) - 增強錯誤診斷
+  const fetchSubmissions = async (url) => {
+    if (!url) return;
+    setLoading(true);
+    setErrorMsg('');
+    setDetailedError('');
+    
+    try {
+      const cleanUrl = url.trim();
+      const targetUrl = cleanUrl.includes('?') 
+        ? `${cleanUrl}&t=${new Date().getTime()}` 
+        : `${cleanUrl}?t=${new Date().getTime()}`;
+
+      // 嘗試正常的 GET 請求
+      const response = await fetch(targetUrl);
+      
+      const contentType = response.headers.get("content-type");
+      if (contentType && contentType.indexOf("application/json") === -1) {
+        // 如果回傳 HTML (通常是 Google 登入頁)，代表權限不足
+        throw new Error("AUTH_ERROR");
+      }
+
+      const data = await response.json();
+      if (data.status === 'success') {
+        setSubmissions(data.data.reverse());
+      } else {
+        if (data.status === 'error') {
+            setDetailedError(data.message);
+        }
+        setSubmissions([]);
+      }
+    } catch (error) {
+      console.error("Fetch error:", error);
+      
+      if (error.message === 'AUTH_ERROR' || error.name === 'TypeError') {
+          // 診斷：如果是 TypeError (Failed to fetch)，可能是 CORS 或 網路問題
+          // 我們嘗試發送一個 no-cors 的請求來探測
+          try {
+             await fetch(url, { mode: 'no-cors' });
+             // 如果 no-cors 成功 (沒報錯)，代表伺服器活著，但拒絕 CORS => 100% 是權限設定問題
+             setErrorMsg("PERMISSION_DENIED");
+          } catch (e) {
+             // 如果連 no-cors 都失敗，可能是網址打錯或網路斷線
+             setErrorMsg("NETWORK_ERROR");
+          }
+      } else {
+          setErrorMsg("UNKNOWN_ERROR");
+          setDetailedError(error.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 測試連線功能
+  const testConnection = async () => {
+      setTestStatus('testing');
+      try {
+          const cleanUrl = scriptUrl.trim();
+          const targetUrl = cleanUrl.includes('?') 
+            ? `${cleanUrl}&t=${new Date().getTime()}` 
+            : `${cleanUrl}?t=${new Date().getTime()}`;
+
+          const response = await fetch(targetUrl);
+          const text = await response.text();
+          try {
+              const json = JSON.parse(text);
+              if(json.status === 'success') {
+                  setTestStatus('success');
+              } else {
+                  setTestStatus('fail');
+                  alert('連線成功但後端回報錯誤：' + (json.message || text.substring(0, 50)));
+              }
+          } catch (e) {
+              setTestStatus('fail');
+              // 這裡是關鍵：如果解析 JSON 失敗，通常是因為拿到 HTML
+              alert('權限錯誤：無法讀取資料。請確認 Google Script 部署權限為「所有人」。');
+          }
+      } catch (e) {
+          setTestStatus('fail');
+          alert('連線失敗：' + e.message + ' (請檢查網址或權限)');
+      }
+  };
+
+  // 權限與登入邏輯
+  const handleTabChange = (tab) => {
+    if (tab === 'view' && !isAdmin) setShowLoginModal(true);
+    else {
+      setActiveTab(tab);
+      if (tab === 'view') fetchSubmissions(scriptUrl);
+    }
+  };
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (passwordInput === ADMIN_PASSWORD) {
+      setIsAdmin(true);
+      setShowLoginModal(false);
+      setPasswordInput('');
+      setActiveTab('view');
+      fetchSubmissions(scriptUrl);
+    } else {
+      alert("密碼錯誤");
+    }
+  };
+
+  const saveSettings = () => {
+    const cleanUrl = scriptUrl ? scriptUrl.trim() : '';
+    if (cleanUrl) {
+      localStorage.setItem('googleScriptUrl', cleanUrl);
+      setIsDemoMode(false);
+      setScriptUrl(cleanUrl);
+      fetchSubmissions(cleanUrl);
+    } else {
+      localStorage.removeItem('googleScriptUrl');
+      setScriptUrl(DEFAULT_SCRIPT_URL);
+      setIsDemoMode(false);
+    }
+    setShowSettings(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-800">
+      {/* Header */}
+      <header className="bg-indigo-600 text-white shadow-lg sticky top-0 z-20">
+        <div className="max-w-4xl mx-auto px-4 py-4 md:py-6 flex justify-between items-center">
+          <div>
+            <h1 className="text-xl md:text-2xl font-bold flex items-center gap-2">
+              <Upload className="w-6 h-6 md:w-8 md:h-8" />
+              課堂作業繳交平台
+            </h1>
+            <p className="text-indigo-200 text-xs md:text-sm mt-1">
+              {isAdmin && <span className="bg-green-500/20 px-2 py-0.5 rounded text-green-100 border border-green-400/30">管理員模式</span>}
+            </p>
+          </div>
+          <button 
+            onClick={() => isAdmin ? setShowSettings(true) : setShowLoginModal(true)}
+            className={`p-2 rounded-full transition-colors ${isAdmin ? 'bg-indigo-500 hover:bg-indigo-400' : 'bg-indigo-700 hover:bg-indigo-600 opacity-60'}`}
+          >
+            {isAdmin ? <Settings className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-4xl mx-auto px-4 py-8">
+        
+        {/* Error Alert with Instructions */}
+        {errorMsg && isAdmin && (
+          <div className="mb-6 bg-red-50 border-l-4 border-red-500 p-4 rounded-md shadow-sm animate-in fade-in slide-in-from-top-2">
+            <div className="flex items-start">
+              <AlertTriangle className="h-5 w-5 text-red-500 mt-0.5 mr-3 flex-shrink-0" />
+              <div className="flex-1">
+                <h3 className="text-red-800 font-bold text-sm">
+                  {errorMsg === 'PERMISSION_DENIED' ? '讀取失敗：權限不足' : '讀取失敗：網路或網址錯誤'}
+                </h3>
+                
+                {errorMsg === 'PERMISSION_DENIED' ? (
+                  <div className="mt-2 text-sm text-red-700">
+                    <p className="mb-2">瀏覽器擋住了連線，這 100% 是因為 <strong>Google Apps Script 部署設定</strong>未更新。</p>
+                    <div className="bg-white/60 p-3 rounded border border-red-200 text-xs">
+                      <strong>🛠️ 請依照此步驟修復 (缺一不可)：</strong>
+                      <ol className="list-decimal pl-4 mt-1 space-y-1">
+                        <li>回到 Google Apps Script 編輯頁面。</li>
+                        <li>點擊右上角藍色 <strong>「部署」</strong> &gt; <strong>「管理部署作業」</strong>。</li>
+                        <li>點擊右上角 <strong>「鉛筆 (編輯)」</strong> 圖示。</li>
+                        <li><span className="text-red-600 font-bold">關鍵步驟：</span> 在「版本」下拉選單選擇 <strong>「建立新版本」</strong>。</li>
+                        <li>確認「誰可以存取」是 <strong>「所有人 (Anyone)」</strong>。</li>
+                        <li>點擊「部署」。</li>
+                      </ol>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-red-700 text-sm mt-1">
+                    請檢查網址是否正確 (結尾需為 /exec)，或檢查網路連線。<br/>
+                    {detailedError && <span className="font-mono text-xs bg-red-100 p-1 rounded mt-1 block">{detailedError}</span>}
+                  </p>
+                )}
+
+                <button 
+                  onClick={() => fetchSubmissions(scriptUrl)}
+                  className="mt-3 text-sm bg-red-100 hover:bg-red-200 text-red-800 px-3 py-1 rounded transition-colors flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> 重試連線
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <div className="flex mb-6 bg-white rounded-lg shadow p-1 w-full md:w-auto inline-flex">
+          <button
+            onClick={() => setActiveTab('upload')}
+            className={`flex-1 md:flex-none px-6 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${
+              activeTab === 'upload' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            我要上傳
+          </button>
+          
+          <button
+            onClick={() => handleTabChange('view')}
+            className={`flex-1 md:flex-none px-6 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${
+              activeTab === 'view' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {isAdmin ? <CheckCircle className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            檢視繳交狀況
+          </button>
+        </div>
+
+        {/* Upload Form Section */}
+        {activeTab === 'upload' && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 md:p-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <h2 className="text-xl font-bold mb-6 text-slate-800 border-b pb-4">填寫作業資訊</h2>
+            <form onSubmit={handleSubmit} className="space-y-6">
+              
+              {/* Name Input */}
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">姓名 / 組別 <span className="text-red-500">*</span></label>
+                <input
+                  required
+                  type="text"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  className="w-full px-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                  placeholder="請輸入你的名字或組別名稱"
+                />
+              </div>
+
+              {/* Multi-select Types */}
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-3">選擇上傳項目 (可複選)</label>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {uploadTypes.map((type) => {
+                    const isSelected = selectedTypes.includes(type.id);
+                    return (
+                      <button
+                        key={type.id}
+                        type="button"
+                        onClick={() => toggleType(type.id)}
+                        className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 transition-all duration-200 relative overflow-hidden ${
+                          isSelected
+                            ? `border-${type.color}-500 bg-${type.color}-50 text-${type.color}-700 shadow-sm`
+                            : 'border-slate-100 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:border-slate-300'
+                        }`}
+                      >
+                        {isSelected && (
+                           <div className={`absolute top-1 right-1 w-4 h-4 rounded-full bg-${type.color}-500 flex items-center justify-center`}>
+                              <CheckCircle className="w-3 h-3 text-white" />
+                           </div>
+                        )}
+                        <type.icon className={`w-6 h-6 mb-1 ${isSelected ? `text-${type.color}-600` : ''}`} />
+                        <span className="text-sm font-medium">{type.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Dynamic Inputs Area */}
+              <div className="space-y-4">
+                {selectedTypes.includes('text') && (
+                  <div className="bg-blue-50/50 p-4 rounded-lg border border-blue-100 animate-in fade-in slide-in-from-top-2">
+                    <label className="flex items-center gap-2 text-sm font-bold text-blue-800 mb-2">
+                      <FileText className="w-4 h-4" /> 文字心得
+                    </label>
+                    <textarea
+                      required
+                      rows={4}
+                      value={textContent}
+                      onChange={(e) => setTextContent(e.target.value)}
+                      className="w-full px-4 py-3 rounded-lg border border-blue-200 focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                      placeholder="請輸入心得內容..."
+                    />
+                  </div>
+                )}
+                {selectedTypes.includes('link') && (
+                  <div className="bg-green-50/50 p-4 rounded-lg border border-green-100 animate-in fade-in slide-in-from-top-2">
+                    <label className="flex items-center gap-2 text-sm font-bold text-green-800 mb-2">
+                      <LinkIcon className="w-4 h-4" /> 網頁連結
+                    </label>
+                    <input
+                      required
+                      type="url"
+                      value={linkContent}
+                      onChange={(e) => setLinkContent(e.target.value)}
+                      className="w-full px-4 py-3 rounded-lg border border-green-200 focus:ring-2 focus:ring-green-500 outline-none bg-white"
+                      placeholder="https://..."
+                    />
+                  </div>
+                )}
+                {selectedTypes.includes('image') && (
+                  <div className="bg-purple-50/50 p-4 rounded-lg border border-purple-100 animate-in fade-in slide-in-from-top-2">
+                    <label className="flex items-center gap-2 text-sm font-bold text-purple-800 mb-2">
+                      <ImageIcon className="w-4 h-4" /> 圖片上傳
+                    </label>
+                    <div className="relative">
+                      {!imageFile ? (
+                        <div className="border-2 border-dashed border-purple-200 rounded-lg p-6 text-center bg-white hover:bg-purple-50 transition-colors cursor-pointer">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleFileProcess(e, 'image')}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          />
+                          <ImageIcon className="w-8 h-8 text-purple-300 mx-auto mb-1" />
+                          <span className="text-sm text-purple-600 font-medium">點擊選擇圖片 (JPG, PNG)</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-purple-200 shadow-sm">
+                          <div className="flex items-center gap-3 overflow-hidden">
+                             <div className="w-10 h-10 bg-purple-100 rounded flex-shrink-0 flex items-center justify-center">
+                               <ImageIcon className="w-5 h-5 text-purple-600" />
+                             </div>
+                             <div className="min-w-0">
+                               <p className="text-sm font-medium text-slate-700 truncate">{imageFile.name}</p>
+                               <p className="text-xs text-slate-400">{(imageFile.size/1024).toFixed(1)} KB</p>
+                             </div>
+                          </div>
+                          <button onClick={() => setImageFile(null)} className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded transition-colors">
+                            <Trash2 className="w-5 h-5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {selectedTypes.includes('file') && (
+                  <div className="bg-orange-50/50 p-4 rounded-lg border border-orange-100 animate-in fade-in slide-in-from-top-2">
+                    <label className="flex items-center gap-2 text-sm font-bold text-orange-800 mb-2">
+                      <File className="w-4 h-4" /> 檔案繳交
+                    </label>
+                    <div className="relative">
+                      {!docFile ? (
+                        <div className="border-2 border-dashed border-orange-200 rounded-lg p-6 text-center bg-white hover:bg-orange-50 transition-colors cursor-pointer">
+                          <input
+                            type="file"
+                            onChange={(e) => handleFileProcess(e, 'file')}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          />
+                          <File className="w-8 h-8 text-orange-300 mx-auto mb-1" />
+                          <span className="text-sm text-orange-600 font-medium">點擊選擇文件 (PDF, Word...)</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-orange-200 shadow-sm">
+                          <div className="flex items-center gap-3 overflow-hidden">
+                             <div className="w-10 h-10 bg-orange-100 rounded flex-shrink-0 flex items-center justify-center">
+                               <File className="w-5 h-5 text-orange-600" />
+                             </div>
+                             <div className="min-w-0">
+                               <p className="text-sm font-medium text-slate-700 truncate">{docFile.name}</p>
+                               <p className="text-xs text-slate-400">{(docFile.size/1024).toFixed(1)} KB</p>
+                             </div>
+                          </div>
+                          <button onClick={() => setDocFile(null)} className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded transition-colors">
+                            <Trash2 className="w-5 h-5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-lg shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    資料上傳中 (請勿關閉視窗)...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-5 h-5" />
+                    確認繳交作業
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* View Submissions Section (Protected) */}
+        {activeTab === 'view' && isAdmin && (
+          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+             <div className="flex justify-between items-center">
+              <h2 className="text-xl font-bold text-slate-800">已繳交作業一覽 ({submissions.length})</h2>
+              <button 
+                 onClick={() => fetchSubmissions(scriptUrl)}
+                 className="text-sm text-indigo-600 hover:underline flex items-center gap-1"
+              >
+                <Loader2 className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                重新整理
+              </button>
+            </div>
+
+            {loading && <div className="text-center py-12"><Loader2 className="w-8 h-8 animate-spin text-indigo-500 mx-auto" /><p className="text-slate-500 mt-2">載入資料中...</p></div>}
+            
+            {!loading && submissions.length === 0 && <div className="text-center py-12 bg-slate-50 rounded-lg border border-dashed border-slate-300"><p className="text-slate-500">目前無資料</p></div>}
+
+            <div className="grid grid-cols-1 gap-4">
+              {submissions.map((sub, index) => (
+                <div key={index} className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                  <div className="flex justify-between items-start mb-4 border-b pb-3">
+                    <div>
+                      <h3 className="font-bold text-lg text-slate-800">{sub.name}</h3>
+                      <span className="text-xs text-slate-400">{sub.timestamp}</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {sub.text && (
+                      <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                        <span className="text-xs font-bold text-blue-600 block mb-1">心得</span>
+                        <p className="text-sm text-slate-700 whitespace-pre-wrap">{sub.text}</p>
+                      </div>
+                    )}
+                    {sub.link && (
+                       <div className="bg-green-50 p-3 rounded-lg border border-green-100 flex items-center gap-2">
+                          <LinkIcon className="w-4 h-4 text-green-600 flex-shrink-0" />
+                          <a href={sub.link} target="_blank" rel="noopener noreferrer" className="text-sm text-green-700 hover:underline truncate flex-1">{sub.link}</a>
+                       </div>
+                    )}
+                    {sub.image && (
+                      <div className="bg-purple-50 p-3 rounded-lg border border-purple-100">
+                         <span className="text-xs font-bold text-purple-600 block mb-2">圖片</span>
+                         {sub.image.startsWith('http') ? (
+                             <img src={sub.image} alt="Student Upload" className="max-h-64 rounded-md object-contain bg-white border border-purple-100" />
+                         ) : (
+                             <a href={sub.image} target="_blank" className="text-purple-700 underline text-sm">檢視圖片</a>
+                         )}
+                      </div>
+                    )}
+                    {sub.file && (
+                      <div className="bg-orange-50 p-3 rounded-lg border border-orange-100 flex items-center gap-2">
+                         <File className="w-4 h-4 text-orange-600 flex-shrink-0" />
+                         <a href={sub.file} target="_blank" className="text-sm text-orange-700 hover:underline truncate">下載 / 檢視檔案</a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Admin Login & Settings Modals */}
+      {showLoginModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="p-6 text-center">
+              <div className="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4 text-indigo-600">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h3 className="text-xl font-bold text-slate-800 mb-2">管理員驗證</h3>
+              <form onSubmit={handleLogin}>
+                <input
+                  autoFocus
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="請輸入密碼"
+                  className="w-full px-4 py-3 border border-slate-300 rounded-lg text-center text-lg tracking-widest mb-4"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={() => setShowLoginModal(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+                  <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">確認</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showSettings && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6">
+              <h3 className="text-lg font-bold mb-4">系統設定</h3>
+              <div className="mb-4">
+                  <label className="block text-sm font-bold text-slate-700 mb-2">Apps Script URL</label>
+                  <input 
+                    type="text" 
+                    value={scriptUrl} 
+                    onChange={(e) => setScriptUrl(e.target.value)} 
+                    className="w-full px-3 py-2 border rounded-md" 
+                    placeholder="https://script.google.com/.../exec"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">請確認網址結尾為 /exec</p>
+              </div>
+              
+              {/* Test Connection Button */}
+              <div className="mb-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex justify-between items-center">
+                      <span className="text-sm font-bold text-slate-700 flex items-center gap-2">
+                        <Wifi className="w-4 h-4" /> 連線狀態測試
+                      </span>
+                      <button 
+                         onClick={testConnection} 
+                         disabled={testStatus === 'testing'}
+                         className="text-xs bg-white border border-slate-300 px-3 py-1 rounded hover:bg-slate-100"
+                      >
+                         {testStatus === 'testing' ? '測試中...' : '開始測試'}
+                      </button>
+                  </div>
+                  {testStatus === 'success' && <p className="text-xs text-green-600 mt-2 font-bold">✅ 連線成功！JSON 格式正確。</p>}
+                  {testStatus === 'fail' && <p className="text-xs text-red-600 mt-2 font-bold">❌ 連線失敗，請檢查權限或網址。</p>}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                 <button onClick={() => setShowSettings(false)} className="px-4 py-2 text-slate-600">關閉</button>
+                 <button onClick={saveSettings} className="px-4 py-2 bg-indigo-600 text-white rounded-md">儲存</button>
+              </div>
+           </div>
+        </div>
+      )}
+    </div>
+  );
+}
