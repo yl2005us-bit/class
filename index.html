@@ -1,0 +1,1879 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>影子老師教學互動白板</title>
+    
+    <!-- 1. Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- 3. Babel Standalone -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body { font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.05);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0,0,0,0.2);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(0,0,0,0.3);
+        }
+        @keyframes pop {
+            0% { transform: scale(0.8); opacity: 0; }
+            50% { transform: scale(1.15); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: pop 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="bg-sky-500/90 min-h-screen text-slate-800 antialiased selection:bg-yellow-300">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwOpUYhjs4SdRD40vVoLe6QuN4A2Kjsae-qJ7xcmxKJoOmoxVsq8B7Ll44GYv1grQa5TQ/exec";
+
+        const Icon = ({ path, className = "w-5 h-5", viewBox = "0 0 24 24" }) => (
+            <svg className={className} viewBox={viewBox} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                {path}
+            </svg>
+        );
+
+        const Icons = {
+            Plus: <path d="M12 5v14M5 12h14" />,
+            Search: <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />,
+            Filter: <path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />,
+            Link: <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />,
+            Image: <><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></>,
+            Video: <><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></>,
+            Music: <><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></>,
+            File: <><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/><polyline points="13 2 13 9 20 9"/></>,
+            Text: <><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></>,
+            MoreVertical: <><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></>,
+            Heart: <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />,
+            MessageSquare: <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />,
+            Settings: <><path d="M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.1a2 2 0 01-1-1.74v-.47a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2z"/><circle cx="12" cy="12" r="3"/></>,
+            Lock: <><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></>,
+            ExternalLink: <><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></>,
+            X: <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+            Trash: <><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></>,
+            PlayCircle: <><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></>,
+            PauseCircle: <><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></>,
+            Calendar: <><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
+            Download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>,
+            Crown: <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+        };
+
+        const COLOR_OPTIONS = [
+            { id: 'white', bg: 'bg-white', border: 'border-slate-200', dot: 'bg-slate-300' },
+            { id: 'purple', bg: 'bg-purple-50', border: 'border-purple-200', dot: 'bg-purple-400' },
+            { id: 'yellow', bg: 'bg-amber-50', border: 'border-amber-200', dot: 'bg-amber-400' },
+            { id: 'green', bg: 'bg-emerald-50', border: 'border-emerald-200', dot: 'bg-emerald-400' },
+            { id: 'blue', bg: 'bg-sky-50', border: 'border-sky-200', dot: 'bg-sky-400' },
+            { id: 'pink', bg: 'bg-rose-50', border: 'border-rose-200', dot: 'bg-rose-400' },
+        ];
+
+        const BOARD_BG_OPTIONS = [
+            { id: 'sky', name: '天空藍', bg: 'bg-sky-500/90', barBg: 'bg-sky-800/40', dot: 'bg-sky-300' },
+            { id: 'purple', name: '浪漫紫', bg: 'bg-purple-600/90', barBg: 'bg-purple-900/40', dot: 'bg-purple-300' },
+            { id: 'yellow', name: '暖陽黃', bg: 'bg-amber-500/90', barBg: 'bg-amber-800/40', dot: 'bg-amber-300' },
+            { id: 'green', name: '清新綠', bg: 'bg-emerald-600/90', barBg: 'bg-emerald-900/40', dot: 'bg-emerald-300' },
+            { id: 'blue', name: '深海藍', bg: 'bg-indigo-600/90', barBg: 'bg-indigo-900/40', dot: 'bg-indigo-300' },
+            { id: 'pink', name: '櫻花粉', bg: 'bg-rose-500/90', barBg: 'bg-rose-800/40', dot: 'bg-rose-300' },
+            { id: 'slate', name: '質感灰', bg: 'bg-slate-700/90', barBg: 'bg-slate-900/40', dot: 'bg-slate-400' }
+        ];
+
+        // 移除火 (🔥) 圖示，保留其餘 5 種表情
+        const EMOJI_LIST = ['❤️', '👍', '🎉', '😆', '👏'];
+
+        const parseToYYYYMMDD = (dInput) => {
+            if (!dInput) return '';
+            let str = String(dInput).trim();
+            
+            const pureYMD = str.match(/^(\d{4})[-/. ](\d{1,2})[-/. ](\d{1,2})/);
+            if (pureYMD) {
+                return `${pureYMD[1]}-${String(pureYMD[2]).padStart(2, '0')}-${String(pureYMD[3]).padStart(2, '0')}`;
+            }
+
+            const d = new Date(str);
+            if (!isNaN(d.getTime())) {
+                try {
+                    const formatter = new Intl.DateTimeFormat('en-CA', {
+                        timeZone: 'Asia/Taipei',
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit'
+                    });
+                    return formatter.format(d);
+                } catch(e) {
+                    const y = d.getFullYear();
+                    const m = String(d.getMonth() + 1).padStart(2, '0');
+                    const day = String(d.getDate()).padStart(2, '0');
+                    return `${y}-${m}-${day}`;
+                }
+            }
+            return str;
+        };
+
+        const getTodayStrInTaipei = () => {
+            try {
+                const formatter = new Intl.DateTimeFormat('en-CA', {
+                    timeZone: 'Asia/Taipei',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit'
+                });
+                return formatter.format(new Date());
+            } catch(e) {
+                const now = new Date();
+                return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            }
+        };
+
+        const getCurrentMinutesInTaipei = () => {
+            try {
+                const now = new Date();
+                const formatter = new Intl.DateTimeFormat('en-GB', {
+                    timeZone: 'Asia/Taipei',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false
+                });
+                const parts = formatter.format(now).split(':');
+                return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+            } catch(e) {
+                const now = new Date();
+                return now.getHours() * 60 + now.getMinutes();
+            }
+        };
+
+        const parseTimeToMinutes = (tInput, defaultMin) => {
+            if (tInput === null || tInput === undefined || tInput === '') return defaultMin;
+            let str = String(tInput).trim();
+            if (!str) return defaultMin;
+
+            const match = str.match(/(\d{1,2}):(\d{2})/);
+            if (match) {
+                const h = parseInt(match[1], 10);
+                const m = parseInt(match[2], 10);
+                if (!isNaN(h) && !isNaN(m) && h >= 0 && h < 24 && m >= 0 && m < 60) {
+                    return h * 60 + m;
+                }
+            }
+
+            const d = new Date(str);
+            if (!isNaN(d.getTime())) {
+                try {
+                    const formatter = new Intl.DateTimeFormat('en-GB', {
+                        timeZone: 'Asia/Taipei',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false
+                    });
+                    const parts = formatter.format(d).split(':');
+                    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+                } catch(e) {
+                    return d.getHours() * 60 + d.getMinutes();
+                }
+            }
+
+            return defaultMin;
+        };
+
+        const getCourseStatus = (course) => {
+            if (!course || !course.date) return null;
+            
+            const todayStr = getTodayStrInTaipei();
+            const cDateStr = parseToYYYYMMDD(course.date);
+            const currentMinutes = getCurrentMinutesInTaipei();
+
+            const startMin = parseTimeToMinutes(course.startTime, 0);
+            const endMin = parseTimeToMinutes(course.endTime, 1439);
+
+            if (cDateStr < todayStr) {
+                return { label: '已結束', bg: 'bg-slate-100', text: 'text-slate-600', border: 'border-slate-300', dot: 'bg-slate-400', code: 'ended' };
+            } else if (cDateStr > todayStr) {
+                return { label: '未開始', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-300', dot: 'bg-amber-400', code: 'upcoming' };
+            } else {
+                if (currentMinutes < startMin) {
+                    return { label: '未開始', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-300', dot: 'bg-amber-400', code: 'upcoming' };
+                } else if (currentMinutes >= startMin && currentMinutes <= endMin) {
+                    return { label: '進行中', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-500 animate-ping', code: 'active' };
+                } else {
+                    return { label: '已結束', bg: 'bg-slate-100', text: 'text-slate-600', border: 'border-slate-300', dot: 'bg-slate-400', code: 'ended' };
+                }
+            }
+        };
+
+        const LinkPreview = ({ url, title }) => {
+            if (!url) return null;
+            const rawUrl = url.trim();
+            
+            const ytMatch = rawUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([a-zA-Z0-9_-]{11})/);
+            const isGemini = rawUrl.includes('gemini.google.com') || rawUrl.includes('share.gemini.google');
+            const isScratch = rawUrl.includes('scratch.mit.edu');
+            const isCanva = rawUrl.includes('canva.com');
+            const isGithub = rawUrl.includes('github.com');
+            const isGDrive = rawUrl.includes('drive.google.com') || rawUrl.includes('docs.google.com');
+
+            let domain = '';
+            try {
+                domain = new URL(rawUrl).hostname;
+            } catch(e) {}
+
+            if (ytMatch) {
+                const videoId = ytMatch[1];
+                const thumbnailUrl = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+                return (
+                    <div className="mb-3 rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-sm group">
+                        <div className="relative aspect-video overflow-hidden bg-black flex items-center justify-center">
+                            <img 
+                                src={thumbnailUrl} 
+                                alt="YouTube 縮圖預覽" 
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
+                                onError={(e) => {
+                                    e.target.src = `https://img.youtube.com/vi/${videoId}/0.jpg`;
+                                }}
+                            />
+                            <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/10 transition-colors">
+                                <div className="w-12 h-12 rounded-full bg-red-600 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                    <svg className="w-6 h-6 fill-current text-white ml-0.5" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                                </div>
+                            </div>
+                            <div className="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shadow">
+                                <span>▶ YouTube 影片預覽</span>
+                            </div>
+                        </div>
+                        <a 
+                            href={rawUrl} 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="p-2.5 bg-white flex items-center justify-between gap-2 hover:bg-sky-50 transition-colors border-t border-slate-100"
+                        >
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-red-600 font-extrabold text-xs flex-shrink-0">▶ YouTube</span>
+                                <span className="text-xs font-semibold text-slate-700 truncate">{rawUrl}</span>
+                            </div>
+                            <svg className="w-4 h-4 text-sky-600 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        </a>
+                    </div>
+                );
+            }
+
+            if (isGemini) {
+                return (
+                    <div className="mb-3 rounded-xl overflow-hidden border border-indigo-200/80 bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900 shadow-sm text-white group">
+                        <div className="p-4 flex items-center justify-between relative overflow-hidden">
+                            <div className="absolute right-0 top-0 bottom-0 w-1/2 bg-gradient-to-l from-indigo-500/20 to-transparent pointer-events-none" />
+                            <div className="flex items-center gap-3 z-10">
+                                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-400 via-indigo-400 to-purple-400 p-0.5 shadow-md flex items-center justify-center">
+                                    <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-300 font-extrabold text-xl">
+                                        ✨
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-xs font-black tracking-wider text-sky-300 uppercase flex items-center gap-1">
+                                        <span>Google Gemini AI</span>
+                                    </div>
+                                    <div className="text-sm font-extrabold text-white">Gemini 專案對話檔</div>
+                                </div>
+                            </div>
+                            <span className="text-3xl z-10 opacity-80 group-hover:scale-125 transition-transform">🤖</span>
+                        </div>
+                        <a 
+                            href={rawUrl} 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="p-2.5 bg-white/95 backdrop-blur flex items-center justify-between gap-2 hover:bg-white text-slate-800 transition-colors border-t border-indigo-100"
+                        >
+                            <span className="text-xs font-bold text-indigo-700 truncate">{rawUrl}</span>
+                            <svg className="w-4 h-4 text-indigo-600 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        </a>
+                    </div>
+                );
+            }
+
+            if (isScratch || isCanva || isGithub || isGDrive) {
+                let titleName = '線上專案連結';
+                let bgGradient = 'from-sky-600 to-blue-700';
+                let iconEmoji = '🔗';
+                if (isScratch) { titleName = 'Scratch 遊戲專案'; bgGradient = 'from-amber-500 to-orange-500'; iconEmoji = '😺'; }
+                if (isCanva) { titleName = 'Canva 簡報設計'; bgGradient = 'from-teal-500 to-cyan-600'; iconEmoji = '🎨'; }
+                if (isGithub) { titleName = 'GitHub 程式專案'; bgGradient = 'from-slate-800 to-slate-950'; iconEmoji = '💻'; }
+                if (isGDrive) { titleName = 'Google 雲端文件'; bgGradient = 'from-blue-600 to-indigo-700'; iconEmoji = '📁'; }
+
+                return (
+                    <div className={`mb-3 rounded-xl overflow-hidden border border-white/20 bg-gradient-to-r ${bgGradient} shadow-sm text-white group`}>
+                        <div className="p-3.5 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur text-white flex items-center justify-center font-black text-xl shadow-inner">
+                                    {iconEmoji}
+                                </div>
+                                <div>
+                                    <div className="text-xs font-black text-white/80">{titleName}</div>
+                                    <div className="text-xs font-extrabold text-white">{domain}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <a 
+                            href={rawUrl} 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="p-2.5 bg-white flex items-center justify-between gap-2 hover:bg-slate-50 text-slate-800 transition-colors"
+                        >
+                            <span className="text-xs font-bold text-slate-700 truncate">{rawUrl}</span>
+                            <svg className="w-4 h-4 text-sky-600 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        </a>
+                    </div>
+                );
+            }
+
+            const faviconUrl = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null;
+
+            return (
+                <div className="mb-3 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-sm group hover:border-sky-400 transition-all">
+                    <div className="p-3 bg-white flex items-center gap-3 border-b border-slate-100">
+                        {faviconUrl ? (
+                            <img 
+                                src={faviconUrl} 
+                                alt="網站 Logo" 
+                                className="w-8 h-8 rounded-lg object-contain p-1 bg-slate-100 border border-slate-200 shadow-sm" 
+                                onError={(e) => { e.target.style.display = 'none'; }}
+                            />
+                        ) : (
+                            <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center font-bold text-xs">
+                                🌐
+                            </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-slate-800 truncate">{domain || '外部網站連結'}</div>
+                            <div className="text-[10px] text-slate-400">點擊下方連結前往參觀</div>
+                        </div>
+                    </div>
+                    <a 
+                        href={rawUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="p-2.5 bg-white/80 hover:bg-sky-50 flex items-center justify-between gap-2 text-sky-700 transition-colors"
+                    >
+                        <span className="text-xs font-bold truncate">{rawUrl}</span>
+                        <svg className="w-4 h-4 text-sky-500 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                    </a>
+                </div>
+            );
+        };
+
+        function App() {
+            const [courses, setCourses] = useState([]);
+            const [posts, setPosts] = useState([]);
+            const [selectedCourse, setSelectedCourse] = useState('all');
+            const [selectedStatus, setSelectedStatus] = useState('active'); // 固定初始畫面為「進行中」
+
+            const [isAdmin, setIsAdmin] = useState(false);
+            const [currentAdminUser, setCurrentAdminUser] = useState(null);
+            const [adminUsername, setAdminUsername] = useState('');
+            const [adminPassword, setAdminPassword] = useState('');
+            const [appsScriptUrl, setAppsScriptUrl] = useState(() => DEFAULT_GAS_URL);
+            const [loginError, setLoginError] = useState('');
+            const [isLoadingLogin, setIsLoadingLogin] = useState(false);
+            const [isFetchingData, setIsFetchingData] = useState(false);
+
+            const [searchQuery, setSearchQuery] = useState('');
+            const [selectedType, setSelectedType] = useState('all');
+            const [boardBg, setBoardBg] = useState('sky');
+
+            const [showUploadModal, setShowUploadModal] = useState(false);
+            const [showLoginModal, setShowLoginModal] = useState(false);
+            const [showCourseModal, setShowCourseModal] = useState(false);
+            const [previewModalImg, setPreviewModalImg] = useState(null);
+
+            const [isAutoRefresh, setIsAutoRefresh] = useState(false);
+            const [openMenuPostId, setOpenMenuPostId] = useState(null);
+
+            const [deleteConfirmPost, setDeleteConfirmPost] = useState(null);
+            const [deleteAuthorInput, setDeleteAuthorInput] = useState('');
+            const [tagEditPost, setTagEditPost] = useState(null);
+            const [tagInput, setTagInput] = useState('');
+
+            const courseStatusMap = useMemo(() => {
+                const map = {};
+                courses.forEach(c => {
+                    if (c && c.name) {
+                        map[c.name] = getCourseStatus(c);
+                    }
+                });
+                return map;
+            }, [courses]);
+
+            const filteredCoursesForDropdown = useMemo(() => {
+                if (selectedStatus === 'all') return courses;
+                return courses.filter(c => courseStatusMap[c.name]?.code === selectedStatus);
+            }, [courses, selectedStatus, courseStatusMap]);
+
+            const allowedCoursesForUpload = useMemo(() => {
+                return courses.filter(c => {
+                    const st = courseStatusMap[c.name]?.code;
+                    if (isAdmin) return true;
+                    return st === 'active' || st === 'ended';
+                });
+            }, [courses, courseStatusMap, isAdmin]);
+
+            useEffect(() => {
+                if (courses.length > 0) {
+                    const matching = filteredCoursesForDropdown;
+                    if (matching.length > 0) {
+                        const isCurrentValid = matching.some(c => c.name === selectedCourse);
+                        if (!isCurrentValid) {
+                            setSelectedCourse(matching[0].name);
+                        }
+                    } else {
+                        setSelectedCourse('all');
+                    }
+                }
+            }, [selectedStatus, courses, courseStatusMap, filteredCoursesForDropdown]);
+
+            const currentBoardTheme = useMemo(() => {
+                return BOARD_BG_OPTIONS.find(b => b.id === boardBg) || BOARD_BG_OPTIONS[0];
+            }, [boardBg]);
+
+            const fetchDataFromSheet = async (urlToUse = appsScriptUrl) => {
+                if (!urlToUse || !urlToUse.trim()) return;
+                setIsFetchingData(true);
+                try {
+                    const reqUrl = `${urlToUse.trim()}?action=getData&t=${Date.now()}`;
+                    const res = await fetch(reqUrl);
+                    const data = await res.json();
+                    if (data && data.success) {
+                        if (Array.isArray(data.posts)) {
+                            const normalizedPosts = data.posts.map(p => {
+                                const rawReactions = p.reactions || {};
+                                const numericReactions = {};
+                                Object.keys(rawReactions).forEach(k => {
+                                    numericReactions[k] = Number(rawReactions[k]) || 0;
+                                });
+
+                                return {
+                                    ...p,
+                                    courseInfo: p.courseInfo ? String(p.courseInfo) : '通用課程',
+                                    author: p.author ? String(p.author) : '匿名',
+                                    title: p.title ? String(p.title) : '無標題作品',
+                                    type: p.type ? String(p.type) : 'link',
+                                    text: p.text ? String(p.text) : '',
+                                    link: p.link ? String(p.link) : '',
+                                    mediaUrl: p.mediaUrl ? String(p.mediaUrl) : '',
+                                    fileUrl: p.fileUrl ? String(p.fileUrl) : '',
+                                    fileName: p.fileName ? String(p.fileName) : '',
+                                    tag: p.tag ? String(p.tag) : '',
+                                    reactions: numericReactions,
+                                    comments: Array.isArray(p.comments) ? p.comments.map(String) : [],
+                                    isPinned: p.isPinned === true || String(p.isPinned).toUpperCase() === 'TRUE'
+                                };
+                            });
+                            setPosts(normalizedPosts);
+                        } else {
+                            setPosts([]);
+                        }
+                        if (Array.isArray(data.courses)) {
+                            setCourses(data.courses);
+                        } else {
+                            setCourses([]);
+                        }
+                    }
+                } catch (err) {
+                    console.error("讀取試算表資料失敗:", err);
+                } finally {
+                    setIsFetchingData(false);
+                }
+            };
+
+            useEffect(() => {
+                if (appsScriptUrl) {
+                    fetchDataFromSheet(appsScriptUrl);
+                }
+            }, [appsScriptUrl]);
+
+            useEffect(() => {
+                let interval;
+                if (isAutoRefresh && appsScriptUrl) {
+                    interval = setInterval(() => {
+                        fetchDataFromSheet();
+                    }, 5000);
+                }
+                return () => clearInterval(interval);
+            }, [isAutoRefresh, appsScriptUrl]);
+
+            const [newCourse, setNewCourse] = useState('');
+            const [newAuthor, setNewAuthor] = useState('');
+            const [newTitle, setNewTitle] = useState('');
+            const [newType, setNewType] = useState('link');
+            const [newLink, setNewLink] = useState('');
+            const [newMediaUrl, setNewMediaUrl] = useState('');
+            const [newFileName, setNewFileName] = useState('');
+            const [newFileUrl, setNewFileUrl] = useState('');
+            const [imagePreview, setImagePreview] = useState(null);
+            const [newText, setNewText] = useState('');
+            const [newColor, setNewColor] = useState('white');
+
+            useEffect(() => {
+                if (showUploadModal) {
+                    if (allowedCoursesForUpload.length > 0) {
+                        const activeC = allowedCoursesForUpload.find(c => courseStatusMap[c.name]?.code === 'active');
+                        if (activeC) {
+                            setNewCourse(activeC.name);
+                        } else {
+                            setNewCourse(allowedCoursesForUpload[0].name);
+                        }
+                    }
+                }
+            }, [showUploadModal, allowedCoursesForUpload, courseStatusMap]);
+
+            const [newCourseName, setNewCourseName] = useState('');
+            const [newCourseDate, setNewCourseDate] = useState('');
+            const [newCourseStartTime, setNewCourseStartTime] = useState('09:00');
+            const [newCourseEndTime, setNewCourseEndTime] = useState('12:00');
+
+            const [activeCommentPostId, setActiveCommentPostId] = useState(null);
+            const [commentInput, setCommentInput] = useState('');
+
+            const getPostCourseStatus = (postCourseInfo) => {
+                if (!postCourseInfo) return null;
+                const target = String(postCourseInfo).trim();
+                const matchedCourse = courses.find(c => 
+                    String(c.name).trim() === target || 
+                    String(c.id).trim() === target
+                );
+                return matchedCourse ? courseStatusMap[matchedCourse.name] : null;
+            };
+
+            const filteredPosts = useMemo(() => {
+                return posts.filter(post => {
+                    const pCourse = String(post.courseInfo || '').trim();
+                    const sCourse = String(selectedCourse).trim();
+                    
+                    let matchesCourse = false;
+                    if (selectedCourse === 'all') {
+                        matchesCourse = true;
+                    } else {
+                        matchesCourse = (pCourse === sCourse);
+                    }
+
+                    const postCourseStatus = getPostCourseStatus(post.courseInfo)?.code;
+                    let matchesStatus = false;
+                    if (selectedStatus === 'all') {
+                        matchesStatus = true;
+                    } else if (selectedCourse !== 'all') {
+                        matchesStatus = true;
+                    } else {
+                        matchesStatus = (postCourseStatus === selectedStatus);
+                    }
+
+                    const q = searchQuery.toLowerCase().trim();
+                    const matchesSearch = !q ||
+                        String(post.title || '').toLowerCase().includes(q) ||
+                        String(post.author || '').toLowerCase().includes(q) ||
+                        String(post.text || '').toLowerCase().includes(q) ||
+                        String(post.courseInfo || '').toLowerCase().includes(q);
+                    
+                    const matchesType = selectedType === 'all' || post.type === selectedType;
+
+                    return matchesCourse && matchesStatus && matchesSearch && matchesType;
+                }).sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
+            }, [posts, selectedCourse, selectedStatus, searchQuery, selectedType, courseStatusMap, courses]);
+
+            const handleAdminLogin = async (e) => {
+                e.preventDefault();
+                setLoginError('');
+
+                if (!adminUsername.trim() || !adminPassword.trim()) {
+                    setLoginError('請輸入管理者帳號與密碼');
+                    return;
+                }
+
+                setIsLoadingLogin(true);
+                try {
+                    const requestUrl = `${appsScriptUrl.trim()}?action=loginAdmin&username=${encodeURIComponent(adminUsername.trim())}&password=${encodeURIComponent(adminPassword.trim())}`;
+                    const response = await fetch(requestUrl);
+                    const result = await response.json();
+
+                    if (result && result.success) {
+                        setIsAdmin(true);
+                        setCurrentAdminUser(result.name || adminUsername.trim());
+                        setShowLoginModal(false);
+                        setAdminUsername('');
+                        setAdminPassword('');
+                        setLoginError('');
+                        fetchDataFromSheet();
+                    } else {
+                        setLoginError(result.message || '帳號或密碼錯誤，請確認試算表紀錄！');
+                    }
+                } catch (err) {
+                    console.error("試算表驗證失敗:", err);
+                    setLoginError('連線至 Google 試算表失敗，請確認 API 網址與網路設定！');
+                } finally {
+                    setIsLoadingLogin(false);
+                }
+            };
+
+            const handleLogout = () => {
+                setIsAdmin(false);
+                setCurrentAdminUser(null);
+            };
+
+            const handleTogglePin = async (id) => {
+                let targetPinnedState = false;
+                setPosts(posts.map(p => {
+                    if (p.id === id) {
+                        targetPinnedState = !p.isPinned;
+                        return { ...p, isPinned: targetPinnedState };
+                    }
+                    return p;
+                }));
+                setOpenMenuPostId(null);
+
+                if (appsScriptUrl) {
+                    try {
+                        await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'togglePin', postId: id, isPinned: targetPinnedState })
+                        });
+                    } catch(e) { console.error("置頂狀態更新失敗:", e); }
+                }
+            };
+
+            const handleSaveTag = async (e) => {
+                e.preventDefault();
+                if (!tagEditPost) return;
+                const formattedTag = tagInput.trim();
+                setPosts(posts.map(p => p.id === tagEditPost.id ? { ...p, tag: formattedTag } : p));
+                const targetPostId = tagEditPost.id;
+                setTagEditPost(null);
+
+                if (appsScriptUrl) {
+                    try {
+                        await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'updateTag', postId: targetPostId, tag: formattedTag })
+                        });
+                    } catch(e) { console.error("標籤更新失敗:", e); }
+                }
+            };
+
+            const handleConfirmDeletePost = async (e) => {
+                e.preventDefault();
+                if (!deleteConfirmPost) return;
+
+                if (deleteAuthorInput.trim() !== String(deleteConfirmPost.author).trim()) {
+                    alert('發表者姓名不相符，請重新輸入以防誤刪！');
+                    return;
+                }
+
+                const targetId = deleteConfirmPost.id;
+                setPosts(posts.filter(p => p.id !== targetId));
+                setDeleteConfirmPost(null);
+                setDeleteAuthorInput('');
+
+                if (appsScriptUrl) {
+                    try {
+                        await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'deletePost', postId: targetId })
+                        });
+                    } catch(e) { console.error("雲端刪除失敗:", e); }
+                }
+            };
+
+            const handleReaction = async (postId, emoji) => {
+                setPosts(posts.map(p => {
+                    if (p.id === postId) {
+                        const currentReactions = { ...(p.reactions || {}) };
+                        const oldVal = Number(currentReactions[emoji]) || 0;
+                        currentReactions[emoji] = oldVal + 1;
+                        return { ...p, reactions: currentReactions };
+                    }
+                    return p;
+                }));
+
+                if (appsScriptUrl) {
+                    try {
+                        const res = await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'addReaction', postId: postId, emoji: emoji })
+                        });
+                        const data = await res.json();
+                        if (data && data.reactions) {
+                            setPosts(prev => prev.map(p => p.id === postId ? { ...p, reactions: data.reactions } : p));
+                        }
+                    } catch(e) { console.error(e); }
+                }
+            };
+
+            const handleAddComment = async (e) => {
+                e.preventDefault();
+                if (!commentInput.trim() || !activeCommentPostId) return;
+                const cText = commentInput.trim();
+                setPosts(posts.map(p => {
+                    if (p.id === activeCommentPostId) {
+                        return { ...p, comments: [...(p.comments || []), cText] };
+                    }
+                    return p;
+                }));
+                setCommentInput('');
+
+                if (appsScriptUrl) {
+                    try {
+                        const res = await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'addComment', postId: activeCommentPostId, comment: cText })
+                        });
+                        const data = await res.json();
+                        if (data && data.success && Array.isArray(data.comments)) {
+                            setPosts(prev => prev.map(p => p.id === activeCommentPostId ? { ...p, comments: data.comments } : p));
+                        }
+                    } catch(e) { console.error(e); }
+                }
+            };
+
+            const handleImageChange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    setNewFileName(file.name);
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        setImagePreview(reader.result);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const handleFileChange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    setNewFileName(file.name);
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        setNewFileUrl(reader.result);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const handleCreatePost = async (e) => {
+                e.preventDefault();
+                if (!newAuthor.trim()) {
+                    alert('請填寫姓名 / 暱稱！');
+                    return;
+                }
+                if (!newTitle.trim()) {
+                    alert('請輸入作品名稱 / 標題！');
+                    return;
+                }
+
+                let sendLink = '';
+                let sendMediaUrl = '';
+                let sendFileUrl = '';
+                let sendBase64 = '';
+
+                if (newType === 'link') {
+                    sendLink = newLink.trim();
+                } else if (newType === 'video' || newType === 'music') {
+                    sendMediaUrl = newMediaUrl.trim();
+                } else if (newType === 'image') {
+                    sendBase64 = imagePreview;
+                } else if (newType === 'file') {
+                    sendBase64 = newFileUrl;
+                }
+
+                const targetCourse = newCourse || (allowedCoursesForUpload[0] ? allowedCoursesForUpload[0].name : (courses[0] ? courses[0].name : '通用課程'));
+
+                let ext = '';
+                if (newFileName && newFileName.lastIndexOf('.') !== -1) {
+                    ext = newFileName.substring(newFileName.lastIndexOf('.'));
+                } else if (newType === 'image') {
+                    ext = '.png';
+                }
+                const customFormattedFileName = `${newAuthor.trim()}_${newTitle.trim()}${ext}`;
+
+                // 圖片與檔案網址皆傳送 sendBase64，不填寫 sendMediaUrl，確保 H 欄 (影音網址) 保持空白
+                const postPayload = {
+                    action: 'createPost',
+                    courseInfo: targetCourse,
+                    author: newAuthor.trim(),
+                    title: newTitle.trim(),
+                    type: newType,
+                    link: sendLink,
+                    mediaUrl: sendMediaUrl, // 僅音訊/影片才有值
+                    fileBase64: sendBase64,
+                    fileName: customFormattedFileName,
+                    text: newText.trim(),
+                    color: newColor,
+                    reactions: {}
+                };
+
+                const tempPost = {
+                    id: 'p_' + Date.now(),
+                    courseInfo: postPayload.courseInfo,
+                    author: postPayload.author,
+                    time: '剛剛',
+                    title: postPayload.title,
+                    type: postPayload.type,
+                    link: sendLink,
+                    mediaUrl: sendMediaUrl,
+                    fileName: customFormattedFileName,
+                    fileUrl: sendBase64 || sendFileUrl || '#',
+                    text: postPayload.text,
+                    color: postPayload.color,
+                    reactions: postPayload.reactions,
+                    comments: [],
+                    isPinned: false
+                };
+
+                setPosts([tempPost, ...posts]);
+                setShowUploadModal(false);
+
+                setSelectedCourse(targetCourse);
+                setSelectedStatus('all');
+                setSelectedType('all');
+
+                if (appsScriptUrl) {
+                    try {
+                        await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify(postPayload)
+                        });
+                        setTimeout(() => {
+                            fetchDataFromSheet();
+                        }, 1000);
+                    } catch(err) {
+                        console.error("發布作品到雲端失敗:", err);
+                    }
+                }
+
+                setNewTitle('');
+                setNewAuthor('');
+                setNewLink('');
+                setNewMediaUrl('');
+                setImagePreview(null);
+                setNewFileName('');
+                setNewFileUrl('');
+                setNewText('');
+            };
+
+            const handleChangePostColor = (id, colorId) => {
+                setPosts(posts.map(p => p.id === id ? { ...p, color: colorId } : p));
+                setOpenMenuPostId(null);
+            };
+
+            const handleAddCourse = async (e) => {
+                e.preventDefault();
+                if (!newCourseName.trim() || !newCourseDate) return;
+                const newC = {
+                    id: 'c_' + Date.now(),
+                    name: newCourseName.trim(),
+                    date: newCourseDate,
+                    startTime: newCourseStartTime,
+                    endTime: newCourseEndTime
+                };
+                setCourses([...courses, newC]);
+                setSelectedCourse(newC.name);
+
+                if (appsScriptUrl) {
+                    try {
+                        await fetch(appsScriptUrl.trim(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({
+                                action: 'addCourse',
+                                name: newC.name,
+                                date: newC.date,
+                                startTime: newC.startTime,
+                                endTime: newC.endTime
+                            })
+                        });
+                        fetchDataFromSheet();
+                    } catch(e) { console.error(e); }
+                }
+
+                setNewCourseName('');
+                setNewCourseDate('');
+                setShowCourseModal(false);
+            };
+
+            return (
+                <div className={`min-h-screen flex flex-col pb-10 transition-colors duration-300 ${currentBoardTheme.bg}`}>
+                    <header className="bg-sky-700/80 backdrop-blur-md border-b border-sky-400/30 sticky top-0 z-30 text-white px-4 py-3 shadow-md">
+                        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 flex-wrap">
+                                <div>
+                                    <h1 className="text-xl font-extrabold tracking-wide flex items-center gap-2">
+                                        <span>影子老師教學互動白板</span>
+                                        {isAdmin && (
+                                            <span className="text-xs bg-emerald-500 text-white font-bold px-2.5 py-0.5 rounded-full shadow flex items-center gap-1">
+                                                <span>👑</span> {currentAdminUser || '管理者'}
+                                            </span>
+                                        )}
+                                    </h1>
+                                    <p className="text-xs text-sky-100/80">互動白板與展覽平台</p>
+                                </div>
+
+                                <div className="relative">
+                                    <select 
+                                        value={selectedCourse} 
+                                        onChange={(e) => setSelectedCourse(e.target.value)}
+                                        className="bg-sky-900/80 hover:bg-sky-900 text-white text-xs sm:text-sm font-bold rounded-xl px-3.5 py-1.5 border border-sky-400/40 outline-none focus:ring-2 focus:ring-yellow-300 cursor-pointer shadow-sm max-w-[200px] sm:max-w-[280px] truncate"
+                                    >
+                                        <option value="all">
+                                            {selectedStatus === 'all' 
+                                                ? '🌐 全部課程作品' 
+                                                : selectedStatus === 'active' 
+                                                    ? '🟢 全部進行中課程' 
+                                                    : selectedStatus === 'upcoming' 
+                                                        ? '🟡 全部未開始課程' 
+                                                        : '⚪ 全部已結束課程'}
+                                        </option>
+                                        {filteredCoursesForDropdown.map(c => {
+                                            const status = courseStatusMap[c.name];
+                                            const statusLabel = status ? ` [${status.label}]` : '';
+                                            return (
+                                                <option key={c.id || c.name} value={c.name}>
+                                                    📌 {c.name}{statusLabel}
+                                                </option>
+                                            );
+                                        })}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 self-end sm:self-auto">
+                                <button 
+                                    onClick={() => setIsAutoRefresh(!isAutoRefresh)}
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                                        isAutoRefresh 
+                                            ? 'bg-rose-500 text-white animate-pulse' 
+                                            : 'bg-sky-800/60 text-sky-200 hover:bg-sky-800'
+                                    }`}
+                                >
+                                    <Icon path={isAutoRefresh ? Icons.PauseCircle : Icons.PlayCircle} className="w-4 h-4" />
+                                    {isAutoRefresh ? 'Live 即時更新中' : '即時同步'}
+                                </button>
+
+                                {isAdmin && (
+                                    <button 
+                                        onClick={() => setShowCourseModal(true)}
+                                        className="flex items-center gap-1 bg-sky-800/80 hover:bg-sky-800 text-xs font-semibold px-3 py-1.5 rounded-lg border border-sky-500/40 transition-colors"
+                                    >
+                                        <Icon path={Icons.Calendar} className="w-3.5 h-3.5" />
+                                        課程管理
+                                    </button>
+                                )}
+
+                                <button 
+                                    onClick={() => isAdmin ? handleLogout() : setShowLoginModal(true)}
+                                    className="p-2 bg-sky-800/80 hover:bg-sky-800 rounded-lg text-sky-100 transition-colors"
+                                    title={isAdmin ? "登出管理者" : "管理者驗證"}
+                                >
+                                    <Icon path={isAdmin ? Icons.Settings : Icons.Lock} className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Filter and search toolbar */}
+                    <div className="bg-sky-800/40 border-b border-sky-400/20 px-4 py-2.5 z-20 backdrop-blur-sm">
+                        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-sm">
+                            
+                            <div className="relative flex-1 min-w-[180px] max-w-xs">
+                                <Icon path={Icons.Search} className="w-4 h-4 absolute left-3 top-2.5 text-sky-300" />
+                                <input 
+                                    type="text" 
+                                    placeholder="搜尋作品名稱、作者或課程名稱..." 
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    className="w-full bg-sky-900/40 text-white placeholder-sky-200/60 text-xs sm:text-sm rounded-full pl-9 pr-4 py-1.5 border border-sky-400/30 outline-none focus:ring-2 focus:ring-yellow-300"
+                                />
+                            </div>
+
+                            <div className="flex items-center gap-1 bg-sky-900/40 p-1 rounded-full border border-sky-400/30">
+                                {[
+                                    { id: 'all', label: '🌐 全部' },
+                                    { id: 'active', label: '🟢 進行中' },
+                                    { id: 'upcoming', label: '🟡 未開始' },
+                                    { id: 'ended', label: '⚪ 已結束' }
+                                ].map(st => (
+                                    <button
+                                        key={st.id}
+                                        type="button"
+                                        onClick={() => setSelectedStatus(st.id)}
+                                        className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                                            selectedStatus === st.id 
+                                                ? 'bg-yellow-300 text-slate-900 font-bold shadow' 
+                                                : 'text-sky-100 hover:text-white hover:bg-sky-800/30'
+                                        }`}
+                                    >
+                                        {st.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="flex items-center gap-1 overflow-x-auto py-1">
+                                {[
+                                    { id: 'all', label: '全部', icon: null },
+                                    { id: 'image', label: '圖片', icon: Icons.Image },
+                                    { id: 'file', label: '檔案', icon: Icons.File },
+                                    { id: 'link', label: '網頁', icon: Icons.Link },
+                                    { id: 'video', label: '影片', icon: Icons.Video },
+                                    { id: 'music', label: '音樂', icon: Icons.Music },
+                                    { id: 'text', label: '文字', icon: Icons.Text },
+                                ].map(tab => (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setSelectedType(tab.id)}
+                                        className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                                            selectedType === tab.id 
+                                                ? 'bg-yellow-300 text-slate-900 font-bold shadow' 
+                                                : 'bg-sky-900/30 text-sky-100 hover:bg-sky-900/50'
+                                        }`}
+                                    >
+                                        {tab.icon && <Icon path={tab.icon} className="w-3.5 h-3.5" />}
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-xs text-sky-100/80 hidden sm:inline font-bold">版面背景:</span>
+                                {BOARD_BG_OPTIONS.map(bgOpt => (
+                                    <button
+                                        key={bgOpt.id}
+                                        type="button"
+                                        title={bgOpt.name}
+                                        onClick={() => setBoardBg(bgOpt.id)}
+                                        className={`w-5 h-5 rounded-full ${bgOpt.dot} transition-all ${
+                                            boardBg === bgOpt.id ? 'scale-125 ring-2 ring-yellow-300 shadow-md' : 'hover:scale-110 opacity-70'
+                                        }`}
+                                    />
+                                ))}
+                            </div>
+
+                        </div>
+                    </div>
+
+                    {}
+                    <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full">
+                        {isFetchingData && (
+                            <div className="text-center py-2 text-xs text-white/90 font-bold animate-pulse">
+                                ⏳ 正在同步試算表最新數據...
+                            </div>
+                        )}
+                        {filteredPosts.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-20 text-white/80 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20">
+                                <Icon path={Icons.Filter} className="w-12 h-12 mb-3 text-yellow-300 opacity-80" />
+                                <p className="text-lg font-bold">目前白板尚無符合條件的作品</p>
+                                <p className="text-sm text-sky-100 mt-1">請調整上方的「課程」或「狀態」篩選，或點擊右下角「+ 張貼作品」</p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5 items-start">
+                                {filteredPosts.map((post) => {
+                                    const colorStyle = COLOR_OPTIONS.find(c => c.id === post.color) || COLOR_OPTIONS[0];
+                                    const courseStatus = getPostCourseStatus(post.courseInfo);
+                                    // 圖片優先取 fileUrl (檔案位置 I欄)，影音優先取 mediaUrl (影音網址 H欄)
+                                    const imgSrc = post.fileUrl || post.mediaUrl;
+                                    const mediaSrc = post.mediaUrl || post.fileUrl;
+
+                                    return (
+                                        <div 
+                                            key={post.id}
+                                            className={`${colorStyle.bg} ${colorStyle.border} border rounded-2xl p-4 shadow-md hover:shadow-xl transition-all duration-300 flex flex-col justify-between group relative ${
+                                                post.isPinned ? 'ring-2 ring-amber-400 border-amber-300' : ''
+                                            }`}
+                                        >
+                                            {post.isPinned && (
+                                                <div className="absolute -top-3 left-3 bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-900 text-[11px] font-black px-2.5 py-0.5 rounded-full shadow-md flex items-center gap-1 border border-amber-200 animate-bounce">
+                                                    <Icon path={Icons.Crown} className="w-3.5 h-3.5" />
+                                                    置頂作品
+                                                </div>
+                                            )}
+
+                                            <div>
+                                                <div className="flex items-center justify-between mb-2 pt-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shadow-sm">
+                                                            {String(post.author || 'U').charAt(0).toUpperCase()}
+                                                        </div>
+                                                        <div>
+                                                            <div className="text-sm font-bold text-slate-800 leading-tight">
+                                                                {post.author}
+                                                            </div>
+                                                            <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                                                                <span>{String(post.time || '').replace('T', ' ').replace('Z', '').split('.')[0]}</span>
+                                                                {courseStatus && (
+                                                                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${courseStatus.bg} ${courseStatus.text}`}>
+                                                                        {courseStatus.label}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="relative">
+                                                        <button 
+                                                            onClick={() => setOpenMenuPostId(openMenuPostId === post.id ? null : post.id)}
+                                                            className="p-1 hover:bg-slate-200/60 rounded-full text-slate-400 hover:text-slate-600 transition-colors"
+                                                        >
+                                                            <Icon path={Icons.MoreVertical} className="w-4 h-4" />
+                                                        </button>
+
+                                                        {openMenuPostId === post.id && (
+                                                            <div className="absolute right-0 top-7 w-48 bg-white rounded-xl shadow-xl border border-slate-100 py-1.5 z-40 text-xs animate-in fade-in duration-150">
+                                                                {isAdmin && (
+                                                                    <>
+                                                                        <button 
+                                                                            onClick={() => handleTogglePin(post.id)}
+                                                                            className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-amber-50 text-amber-700 font-bold border-b border-slate-100"
+                                                                        >
+                                                                            <Icon path={Icons.Crown} className="w-3.5 h-3.5 text-amber-500" />
+                                                                            {post.isPinned ? '取消皇冠置頂' : '👑 皇冠置頂卡片'}
+                                                                        </button>
+                                                                        <button 
+                                                                            onClick={() => {
+                                                                                setTagEditPost(post);
+                                                                                setTagInput(post.tag || '');
+                                                                                setOpenMenuPostId(null);
+                                                                            }}
+                                                                            className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-sky-50 text-sky-700 font-bold border-b border-slate-100"
+                                                                        >
+                                                                            <span>🏷️</span>
+                                                                            編輯標籤 (#tag)
+                                                                        </button>
+                                                                    </>
+                                                                )}
+
+                                                                <div className="px-3 py-1 font-semibold text-slate-400">卡片底色</div>
+                                                                <div className="flex items-center justify-around px-2 py-1 border-b border-slate-100">
+                                                                    {COLOR_OPTIONS.map(c => (
+                                                                        <button
+                                                                            key={c.id}
+                                                                            onClick={() => handleChangePostColor(post.id, c.id)}
+                                                                            className={`w-5 h-5 rounded-full ${c.dot} hover:scale-110 transition-transform`}
+                                                                        />
+                                                                    ))}
+                                                                </div>
+
+                                                                {post.link && (
+                                                                    <a 
+                                                                        href={post.link} 
+                                                                        target="_blank" 
+                                                                        rel="noopener noreferrer"
+                                                                        className="flex items-center gap-2 px-3 py-2 hover:bg-sky-50 text-slate-700"
+                                                                    >
+                                                                        <Icon path={Icons.ExternalLink} className="w-3.5 h-3.5 text-sky-500" />
+                                                                        在新分頁開啟連結
+                                                                    </a>
+                                                                )}
+
+                                                                <button 
+                                                                    onClick={() => {
+                                                                        setDeleteConfirmPost(post);
+                                                                        setDeleteAuthorInput('');
+                                                                        setOpenMenuPostId(null);
+                                                                    }}
+                                                                    className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-rose-50 text-rose-600 font-bold"
+                                                                >
+                                                                    <Icon path={Icons.Trash} className="w-3.5 h-3.5" />
+                                                                    刪除貼文
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <h3 className="text-base font-extrabold text-slate-900 mb-1.5 leading-snug">
+                                                    {post.title}
+                                                </h3>
+
+                                                {post.tag && (
+                                                    <div className="mb-2 flex flex-wrap gap-1">
+                                                        {post.tag.split(' ').map((tg, idx) => tg && (
+                                                            <span key={idx} className="bg-sky-100 text-sky-800 text-[10px] font-extrabold px-2 py-0.5 rounded-md border border-sky-200">
+                                                                {tg.startsWith('#') ? tg : `#${tg}`}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                {post.text && (
+                                                    <p className="text-xs text-slate-600 mb-3 whitespace-pre-wrap leading-relaxed">
+                                                        {post.text}
+                                                    </p>
+                                                )}
+
+                                                {post.link && <LinkPreview url={post.link} title={post.title} />}
+
+                                                {post.type === 'image' && imgSrc && (
+                                                    <div 
+                                                        onClick={() => setPreviewModalImg(imgSrc)}
+                                                        className="mb-3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-zoom-in relative group max-h-56"
+                                                    >
+                                                        <img 
+                                                            src={imgSrc} 
+                                                            alt={post.title} 
+                                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
+                                                        />
+                                                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                                                            <span className="opacity-0 group-hover:opacity-100 text-white text-xs font-bold bg-black/60 px-3 py-1 rounded-full backdrop-blur-sm transition-opacity">
+                                                                點擊放大預覽
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {post.type === 'video' && mediaSrc && (
+                                                    <div className="mb-3 rounded-xl overflow-hidden border border-slate-200 bg-black">
+                                                        {mediaSrc.includes('drive.google.com') ? (
+                                                            <iframe 
+                                                                src={mediaSrc.includes('/preview') ? mediaSrc : mediaSrc.replace(/\/view.*/, '/preview')} 
+                                                                className="w-full aspect-video border-0"
+                                                                allow="autoplay"
+                                                            />
+                                                        ) : (
+                                                            <video controls className="w-full max-h-56 object-contain">
+                                                                <source src={mediaSrc} />
+                                                                您的瀏覽器不支援播放此影片。
+                                                            </video>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {post.type === 'music' && mediaSrc && (
+                                                    <div className="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                                        <div className="text-[11px] font-bold text-sky-700 mb-1 flex items-center gap-1">
+                                                            <Icon path={Icons.Music} className="w-3.5 h-3.5" />
+                                                            <span>雲端音訊播放器</span>
+                                                        </div>
+                                                        {mediaSrc.includes('drive.google.com') ? (
+                                                            <iframe 
+                                                                src={mediaSrc.includes('/preview') ? mediaSrc : mediaSrc.replace(/\/view.*/, '/preview')} 
+                                                                className="w-full h-[115px] border-0 rounded-lg overflow-hidden"
+                                                            />
+                                                        ) : (
+                                                            <audio controls className="w-full mt-1">
+                                                                <source src={mediaSrc} />
+                                                            </audio>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {post.type === 'file' && post.fileUrl && (
+                                                    <a 
+                                                        href={post.fileUrl} 
+                                                        target="_blank" 
+                                                        download={post.fileName || "作品附件"}
+                                                        rel="noopener noreferrer" 
+                                                        className="mb-3 p-3 bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 rounded-xl flex items-center justify-between text-xs font-bold text-slate-700 transition-all group"
+                                                    >
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <div className="p-2 bg-sky-100 text-sky-600 rounded-lg group-hover:bg-sky-500 group-hover:text-white transition-colors">
+                                                                <Icon path={Icons.File} className="w-4 h-4" />
+                                                            </div>
+                                                            <span className="truncate">{post.fileName || "作品附件檔案"}</span>
+                                                        </div>
+                                                        <Icon path={Icons.Download} className="w-4 h-4 text-slate-400 group-hover:text-sky-600 flex-shrink-0 ml-2" />
+                                                    </a>
+                                                )}
+                                            </div>
+
+                                            {}
+                                            <div className="pt-2 border-t border-slate-100/80">
+                                                <div className="flex items-center justify-between gap-1 mb-2">
+                                                    <div className="flex items-center gap-1 flex-wrap">
+                                                        {EMOJI_LIST.map(emoji => {
+                                                            const count = Number(post.reactions && post.reactions[emoji]) || 0;
+                                                            return (
+                                                                <button
+                                                                    key={emoji}
+                                                                    onClick={() => handleReaction(post.id, emoji)}
+                                                                    className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-200/80 rounded-full text-xs flex items-center gap-1 shadow-sm transition-transform active:scale-95"
+                                                                >
+                                                                    <span>{emoji}</span>
+                                                                    {count > 0 && <span className="font-extrabold text-[10px] text-slate-600">{count}</span>}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    <button 
+                                                        onClick={() => setActiveCommentPostId(activeCommentPostId === post.id ? null : post.id)}
+                                                        className="p-1.5 text-slate-400 hover:text-sky-600 hover:bg-sky-50 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors ml-auto"
+                                                    >
+                                                        <Icon path={Icons.MessageSquare} className="w-3.5 h-3.5" />
+                                                        <span>{post.comments ? post.comments.length : 0}</span>
+                                                    </button>
+                                                </div>
+
+                                                {activeCommentPostId === post.id && (
+                                                    <div className="mt-2 space-y-2 pt-2 border-t border-slate-100 animate-in fade-in duration-150">
+                                                        <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                                                            {post.comments && post.comments.length > 0 ? (
+                                                                post.comments.map((cmt, idx) => (
+                                                                    <div key={idx} className="bg-slate-100/80 p-2 rounded-lg text-[11px] text-slate-700 leading-normal border border-slate-200/60">
+                                                                        💬 {cmt}
+                                                                    </div>
+                                                                ))
+                                                            ) : (
+                                                                <div className="text-[10px] text-slate-400 text-center py-1">尚無留言，搶先留下迴響！</div>
+                                                            )}
+                                                        </div>
+
+                                                        <form onSubmit={handleAddComment} className="flex gap-1">
+                                                            <input 
+                                                                type="text" 
+                                                                placeholder="留下鼓勵或提問..." 
+                                                                value={commentInput}
+                                                                onChange={(e) => setCommentInput(e.target.value)}
+                                                                className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 outline-none focus:ring-1 focus:ring-sky-400"
+                                                            />
+                                                            <button 
+                                                                type="submit" 
+                                                                className="px-2.5 py-1 bg-sky-600 text-white font-bold rounded-lg text-xs hover:bg-sky-700 transition-colors"
+                                                            >
+                                                                送出
+                                                            </button>
+                                                        </form>
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </main>
+
+                    {}
+                    <button 
+                        onClick={() => setShowUploadModal(true)}
+                        className="fixed right-6 bottom-6 bg-gradient-to-r from-yellow-400 to-amber-400 hover:from-yellow-300 hover:to-amber-300 text-slate-900 font-black px-5 py-3.5 rounded-full shadow-2xl hover:shadow-yellow-300/40 flex items-center gap-2 text-sm z-30 transition-all hover:scale-105 active:scale-95 border-2 border-white"
+                    >
+                        <Icon path={Icons.Plus} className="w-5 h-5" />
+                        <span>張貼作品</span>
+                    </button>
+
+                    {deleteConfirmPost && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+                            <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 relative">
+                                <button 
+                                    onClick={() => setDeleteConfirmPost(null)}
+                                    className="absolute right-4 top-4 p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+                                >
+                                    <Icon path={Icons.X} className="w-5 h-5" />
+                                </button>
+
+                                <div className="text-center mb-4">
+                                    <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-2">
+                                        <Icon path={Icons.Trash} className="w-6 h-6" />
+                                    </div>
+                                    <h3 className="text-lg font-black text-slate-800">刪除貼文核對</h3>
+                                    <p className="text-xs text-slate-500 mt-1">
+                                        為防止誤刪作品，請輸入發表者姓名以完成確認：
+                                    </p>
+                                    <div className="mt-2 text-sm font-black text-rose-600 bg-rose-50 py-1.5 px-3 rounded-xl inline-block border border-rose-200">
+                                        {deleteConfirmPost.author}
+                                    </div>
+                                </div>
+
+                                <form onSubmit={handleConfirmDeletePost} className="space-y-3">
+                                    <input 
+                                        required
+                                        type="text" 
+                                        placeholder="請輸入發表者姓名" 
+                                        value={deleteAuthorInput}
+                                        onChange={(e) => setDeleteAuthorInput(e.target.value)}
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:ring-2 focus:ring-rose-400"
+                                    />
+
+                                    <div className="flex gap-2 pt-2">
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setDeleteConfirmPost(null)}
+                                            className="flex-1 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold"
+                                        >
+                                            取消
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            className="flex-1 py-2.5 bg-rose-600 text-white rounded-xl text-xs font-bold hover:bg-rose-700 shadow-md transition-all"
+                                        >
+                                            確認刪除
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {tagEditPost && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+                            <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 relative">
+                                <button 
+                                    onClick={() => setTagEditPost(null)}
+                                    className="absolute right-4 top-4 p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+                                >
+                                    <Icon path={Icons.X} className="w-5 h-5" />
+                                </button>
+
+                                <div className="text-center mb-4">
+                                    <div className="w-12 h-12 bg-sky-100 text-sky-600 rounded-2xl flex items-center justify-center mx-auto mb-2 font-bold text-xl">
+                                        🏷️
+                                    </div>
+                                    <h3 className="text-lg font-black text-slate-800">管理者編輯標籤 (#tag)</h3>
+                                    <p className="text-xs text-slate-500 mt-1">為此作品加入主題標籤 (例如：#精選 #優秀專題)</p>
+                                </div>
+
+                                <form onSubmit={handleSaveTag} className="space-y-3">
+                                    <input 
+                                        type="text" 
+                                        placeholder="例如：#優秀作品 #熱門" 
+                                        value={tagInput}
+                                        onChange={(e) => setTagInput(e.target.value)}
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:ring-2 focus:ring-sky-400"
+                                    />
+
+                                    <div className="flex gap-2 pt-2">
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setTagEditPost(null)}
+                                            className="flex-1 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold"
+                                        >
+                                            取消
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            className="flex-1 py-2.5 bg-sky-600 text-white rounded-xl text-xs font-bold hover:bg-sky-700 shadow-md transition-all"
+                                        >
+                                            儲存標籤
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {showUploadModal && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+                            <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 relative max-h-[90vh] overflow-y-auto">
+                                <button 
+                                    onClick={() => setShowUploadModal(false)}
+                                    className="absolute right-4 top-4 p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+                                >
+                                    <Icon path={Icons.X} className="w-5 h-5" />
+                                </button>
+
+                                <h2 className="text-xl font-black text-slate-800 mb-1 flex items-center gap-2">
+                                    ✨ 發布新作品到白板
+                                </h2>
+                                <p className="text-xs text-slate-500 mb-4">分享你的網頁連結、圖片、檔案、影音或心得</p>
+
+                                <form onSubmit={handleCreatePost} className="space-y-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            發布至課程白板 <span className="text-slate-400 font-normal">({isAdmin ? '👑 管理者可發布至任何課程' : '僅可發布至進行中或已結束之課程'})</span>
+                                        </label>
+                                        <select 
+                                            value={newCourse} 
+                                            onChange={(e) => setNewCourse(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                        >
+                                            {allowedCoursesForUpload.length > 0 ? (
+                                                allowedCoursesForUpload.map(c => {
+                                                    const st = courseStatusMap[c.name];
+                                                    const tag = st ? ` [${st.label}]` : '';
+                                                    return (
+                                                        <option key={c.id || c.name} value={c.name}>
+                                                            📌 {c.name}{tag}
+                                                        </option>
+                                                    );
+                                                })
+                                            ) : (
+                                                <option value="">⚠️ 目前尚無開放發布的課程</option>
+                                            )}
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">作品類型</label>
+                                        <select 
+                                            value={newType} 
+                                            onChange={(e) => setNewType(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                        >
+                                            <option value="link">🌐 網頁 / 連結 (URL)</option>
+                                            <option value="image">🖼️ 圖片檔案 / 貼圖</option>
+                                            <option value="file">📁 一般檔案 / 文件</option>
+                                            <option value="video">🎬 影片 (MP4 網址)</option>
+                                            <option value="music">🎵 音樂 (MP3 網址)</option>
+                                            <option value="text">📝 純文字心得</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            姓名 / 暱稱 <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input 
+                                            required
+                                            type="text" 
+                                            placeholder="請輸入您的姓名或暱稱" 
+                                            value={newAuthor}
+                                            onChange={(e) => setNewAuthor(e.target.value)}
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            作品名稱 / 標題 <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input 
+                                            required
+                                            type="text" 
+                                            placeholder="例如：皮卡丘⚡電擊彈珠大冒險" 
+                                            value={newTitle}
+                                            onChange={(e) => setNewTitle(e.target.value)}
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400 font-bold"
+                                        />
+                                    </div>
+
+                                    {newType === 'image' && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1">選擇圖片上傳 (寫入「檔案位置 (I欄)」)</label>
+                                            <input 
+                                                type="file" 
+                                                accept="image/*" 
+                                                onChange={handleImageChange}
+                                                className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
+                                            />
+                                            {imagePreview && (
+                                                <div className="mt-2 rounded-xl overflow-hidden border max-h-40">
+                                                    <img src={imagePreview} alt="預覽" className="w-full h-full object-cover" />
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {newType === 'file' && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1">選擇檔案文件 (寫入「檔案位置 (I欄)」)</label>
+                                            <input 
+                                                type="file" 
+                                                onChange={handleFileChange}
+                                                className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {newType === 'link' && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                網頁連結 (URL - 寫入「網頁連結 (G欄)」) <span className="text-rose-500">*</span>
+                                            </label>
+                                            <input 
+                                                required
+                                                type="url" 
+                                                placeholder="https://share.gemini.google/..." 
+                                                value={newLink}
+                                                onChange={(e) => setNewLink(e.target.value)}
+                                                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {(newType === 'video' || newType === 'music') && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                {newType === 'video' ? '影片網址 (MP4 - 寫入「影音網址 (H欄)」)' : '音樂網址 (MP3 - 寫入「影音網址 (H欄)」)'} <span className="text-rose-500">*</span>
+                                            </label>
+                                            <input 
+                                                required
+                                                type="url" 
+                                                placeholder={newType === 'video' ? "https://.../video.mp4" : "https://.../audio.mp3"} 
+                                                value={newMediaUrl}
+                                                onChange={(e) => setNewMediaUrl(e.target.value)}
+                                                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">心得說明 / 介紹內容</label>
+                                        <textarea 
+                                            rows="2"
+                                            placeholder="簡短介紹你的作品靈感或重點..." 
+                                            value={newText}
+                                            onChange={(e) => setNewText(e.target.value)}
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400 resize-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5">選擇卡片色彩</label>
+                                        <div className="flex items-center gap-3">
+                                            {COLOR_OPTIONS.map(c => (
+                                                <button
+                                                    type="button"
+                                                    key={c.id}
+                                                    onClick={() => setNewColor(c.id)}
+                                                    className={`w-6 h-6 rounded-full ${c.dot} transition-transform ${
+                                                        newColor === c.id ? 'scale-125 ring-2 ring-sky-500' : 'opacity-70 hover:opacity-100'
+                                                    }`}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <button 
+                                        type="submit" 
+                                        disabled={allowedCoursesForUpload.length === 0}
+                                        className="w-full bg-yellow-400 hover:bg-yellow-300 disabled:bg-slate-200 disabled:text-slate-400 text-slate-900 font-black py-2.5 rounded-xl shadow-lg mt-2 transition-colors text-sm"
+                                    >
+                                        {allowedCoursesForUpload.length > 0 ? '發布作品' : '請先開設/選取進行中或已結束之課程'}
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {showLoginModal && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+                            <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 relative overflow-hidden">
+                                <button 
+                                    onClick={() => setShowLoginModal(false)}
+                                    className="absolute right-4 top-4 p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+                                >
+                                    <Icon path={Icons.X} className="w-5 h-5" />
+                                </button>
+
+                                <div className="text-center mb-5">
+                                    <div className="w-12 h-12 bg-sky-100 text-sky-600 rounded-2xl flex items-center justify-center mx-auto mb-2">
+                                        <Icon path={Icons.Lock} className="w-6 h-6" />
+                                    </div>
+                                    <h3 className="text-lg font-black text-slate-800">管理者身份驗證</h3>
+                                    <p className="text-xs text-slate-500 mt-1">帳號密碼可由 Google 試算表即時比對驗證</p>
+                                </div>
+
+                                {loginError && (
+                                    <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium leading-relaxed">
+                                        ⚠️ {loginError}
+                                    </div>
+                                )}
+
+                                <form onSubmit={handleAdminLogin} className="space-y-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            管理者帳號 <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input 
+                                            required
+                                            type="text" 
+                                            placeholder="輸入帳號" 
+                                            value={adminUsername}
+                                            onChange={(e) => setAdminUsername(e.target.value)}
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            管理者密碼 <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input 
+                                            required
+                                            type="password" 
+                                            placeholder="輸入密碼" 
+                                            value={adminPassword}
+                                            onChange={(e) => setAdminPassword(e.target.value)}
+                                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-sky-400"
+                                        />
+                                    </div>
+
+                                    <div className="flex gap-2 pt-3">
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setShowLoginModal(false)}
+                                            className="flex-1 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold"
+                                        >
+                                            取消
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            disabled={isLoadingLogin}
+                                            className="flex-1 py-2.5 bg-sky-600 text-white rounded-xl text-xs font-bold hover:bg-sky-700 shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1"
+                                        >
+                                            {isLoadingLogin ? '後端驗證中...' : '登入驗證'}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {showCourseModal && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h3 className="text-lg font-bold text-slate-800">課程管理看板</h3>
+                                    <button onClick={() => setShowCourseModal(false)}>
+                                        <Icon path={Icons.X} className="w-5 h-5 text-slate-400" />
+                                    </button>
+                                </div>
+
+                                <form onSubmit={handleAddCourse} className="space-y-3 mb-6 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                                    <div className="text-xs font-bold text-slate-700">新增單日課程與時間區間</div>
+                                    
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">課程名稱 <span className="text-rose-500">*</span></label>
+                                        <input 
+                                            required
+                                            type="text" 
+                                            placeholder="例如：期末專題發表" 
+                                            value={newCourseName}
+                                            onChange={(e) => setNewCourseName(e.target.value)}
+                                            className="w-full px-3 py-1.5 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-sky-500"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">課程日期 <span className="text-rose-500">*</span></label>
+                                        <input 
+                                            required
+                                            type="date" 
+                                            value={newCourseDate}
+                                            onChange={(e) => setNewCourseDate(e.target.value)}
+                                            className="w-full px-2.5 py-1.5 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-sky-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 mb-0.5">開始時間 <span className="text-rose-500">*</span></label>
+                                            <input 
+                                                required
+                                                type="time" 
+                                                value={newCourseStartTime}
+                                                onChange={(e) => setNewCourseStartTime(e.target.value)}
+                                                className="w-full px-2 py-1.5 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-sky-500"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 mb-0.5">結束時間 <span className="text-rose-500">*</span></label>
+                                            <input 
+                                                required
+                                                type="time" 
+                                                value={newCourseEndTime}
+                                                onChange={(e) => setNewCourseEndTime(e.target.value)}
+                                                className="w-full px-2 py-1.5 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-sky-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <button type="submit" className="w-full bg-sky-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-sky-700 transition-colors">
+                                        + 建立課程白板
+                                    </button>
+                                </form>
+
+                                <div className="space-y-2 max-h-48 overflow-y-auto">
+                                    <div className="text-xs font-bold text-slate-500">已開設課程列表</div>
+                                    {courses.map(c => {
+                                        const status = getCourseStatus(c);
+                                        return (
+                                            <div key={c.id || c.name} className="flex justify-between items-center bg-white p-2.5 rounded-lg border border-slate-100 text-xs">
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-bold text-slate-800">{c.name}</span>
+                                                        {status && (
+                                                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border flex items-center gap-1 ${status.bg} ${status.text} ${status.border}`}>
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`}></span>
+                                                                {status.label}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-400 font-mono flex items-center gap-2 mt-0.5">
+                                                        <span>📅 {c.date}</span>
+                                                        {c.startTime && c.endTime && (
+                                                            <span>⏰ {c.startTime} ～ {c.endTime}</span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                                {courses.length > 1 && (
+                                                    <button 
+                                                        onClick={() => setCourses(courses.filter(x => (x.id ? x.id !== c.id : x.name !== c.name)))}
+                                                        className="text-rose-500 hover:bg-rose-50 p-1 rounded"
+                                                    >
+                                                        <Icon path={Icons.Trash} className="w-3.5 h-3.5" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {previewModalImg && (
+                        <div 
+                            onClick={() => setPreviewModalImg(null)}
+                            className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 cursor-zoom-out animate-in fade-in duration-200"
+                        >
+                            <div className="relative max-w-4xl w-full max-h-[90vh] flex flex-col items-center justify-center">
+                                <button 
+                                    onClick={() => setPreviewModalImg(null)}
+                                    className="absolute -top-10 right-0 text-white hover:text-yellow-300 font-bold text-sm bg-black/40 px-3 py-1 rounded-full border border-white/20"
+                                >
+                                    ✕ 關閉預覽
+                                </button>
+                                <img 
+                                    src={previewModalImg} 
+                                    alt="放大展覽" 
+                                    className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl border border-white/20"
+                                />
+                            </div>
+                        </div>
+                    )}
+
+                    <footer className="mt-auto py-6 text-center text-xs text-sky-100/90 border-t border-sky-400/20 font-medium tracking-wider">
+                        2026/07/26 影子與Gemini協作完成
+                    </footer>
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
